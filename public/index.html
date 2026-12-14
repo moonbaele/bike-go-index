@@ -15,7 +15,10 @@
   <div class="shell">
     <header class="topbar">
       <div class="topbar-title">
-        <h1 id="main-content" tabindex="-1">자전거 출격 지수</h1>
+        <div class="title-line">
+          <h1 id="main-content" tabindex="-1">자전거 출격 지수</h1>
+          <span class="meta-line" id="profile-meta"></span>
+        </div>
         <p class="meta-line" id="location-meta">선택한 지역의 예보를 불러오고 있습니다.</p>
       </div>
       <div class="topbar-actions">
@@ -26,7 +29,7 @@
 
     <main class="main-grid">
       <section class="panel controls-panel" aria-labelledby="controls-heading">
-        <h2 id="controls-heading" class="visually-hidden">지역 및 자전거 설정</h2>
+        <h2 id="controls-heading" class="visually-hidden">라이딩 지역 설정</h2>
 
         <div class="controls-row">
           <div class="field-group location-field">
@@ -47,24 +50,6 @@
             </div>
             <div id="search-results" class="search-results" hidden></div>
           </form>
-
-          <fieldset class="bike-fieldset">
-            <legend>자전거 타입</legend>
-            <div class="segmented" id="bike-selector">
-              <label class="seg-option" for="bike-road">
-                <input type="radio" id="bike-road" name="bike" value="road">
-                <span>로드</span>
-              </label>
-              <label class="seg-option" for="bike-hybrid">
-                <input type="radio" id="bike-hybrid" name="bike" value="hybrid" checked>
-                <span>하이브리드</span>
-              </label>
-              <label class="seg-option" for="bike-gravel">
-                <input type="radio" id="bike-gravel" name="bike" value="gravel">
-                <span>그래블·MTB</span>
-              </label>
-            </div>
-          </fieldset>
         </div>
       </section>
 
@@ -109,7 +94,6 @@
       <section class="panel" aria-labelledby="factors-heading">
         <div class="section-head">
           <h2 id="factors-heading">세부 항목별 분석</h2>
-          <p class="meta-line" id="profile-meta"></p>
         </div>
         <ul class="factor-list" id="factor-list" role="list"></ul>
       </section>
@@ -172,6 +156,7 @@
           <summary>점수 계산과 자동 갱신 기준</summary>
           <div class="details-body">
             <ul class="formula-list">
+              <li>티티카카 플라이트 P8+ 미니벨로 기준입니다. 젖은 노면과 결빙에 따른 감점은 기본 계산값보다 10% 크게 적용합니다. 이 보정치는 앱에서 정한 참고값입니다.</li>
               <li>노면·결빙 30%, 강수·시정 25%, 바람·돌풍 15%, 기온·체감 15%, 대기질 15%를 합산합니다. 75점 이상은 출격 추천, 55~74점은 주의 후 출발, 35~54점은 비추천, 34점 이하는 출격 금지입니다.</li>
               <li>결빙 위험지수는 강수·적설과 기온, 지표 온도, 일사량, 습도, 바람으로 추정한 0~100점 척도입니다. 실제 결빙 확률과 다를 수 있습니다. 40점부터 출격 지수를 최대 48점으로, 70점부터 최대 25점으로 제한합니다.</li>
               <li>뇌우가 예상되면 현재 최대 20점, 2시간 안에 예상되면 최대 30점입니다. 시정 200m 미만은 최대 30점, 1km 미만 또는 안개 예보는 최대 48점입니다.</li>

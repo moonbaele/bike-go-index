@@ -1,7 +1,7 @@
 import { resolveLocationFromParams } from '../lib/locations.mjs';
 import { fetchCheckedWeather } from '../lib/kma.mjs';
 import { fetchLocalWeatherNews } from '../lib/news.mjs';
-import { buildCyclingReport, BIKE_PROFILES } from '../lib/scoring.mjs';
+import { buildCyclingReport } from '../lib/scoring.mjs';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -12,14 +12,13 @@ export default async function handler(req, res) {
   try {
     const url = new URL(req.url, 'http://localhost');
     const location = resolveLocationFromParams(url.searchParams);
-    const bike = BIKE_PROFILES[url.searchParams.get('bike')] ? url.searchParams.get('bike') : 'hybrid';
 
     const [weather, news] = await Promise.all([
       fetchCheckedWeather(location.lat, location.lon),
       fetchLocalWeatherNews(location)
     ]);
 
-    const report = buildCyclingReport(weather, location, bike, news);
+    const report = buildCyclingReport(weather, location, news);
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({ ...report, weather, news });
   } catch (error) {

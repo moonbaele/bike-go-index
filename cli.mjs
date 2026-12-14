@@ -1,22 +1,10 @@
 import { findPresetLocation, searchLocations } from './lib/locations.mjs';
 import { fetchCheckedWeather } from './lib/kma.mjs';
 import { fetchLocalWeatherNews } from './lib/news.mjs';
-import { buildCyclingReport, BIKE_PROFILES } from './lib/scoring.mjs';
+import { buildCyclingReport } from './lib/scoring.mjs';
 
-const args = process.argv.slice(2);
-let bike = 'hybrid';
-const queryParts = [];
-
-for (const arg of args) {
-  if (arg.startsWith('--bike=')) {
-    const val = arg.slice(7);
-    if (BIKE_PROFILES[val]) bike = val;
-  } else {
-    queryParts.push(arg);
-  }
-}
-
-const query = queryParts.join(' ').trim();
+// Ignore the retired flag in existing shortcuts.
+const query = process.argv.slice(2).filter(arg => !arg.startsWith('--bike=')).join(' ').trim();
 let location = findPresetLocation(query || 'dasan');
 if (!location && query) {
   const found = await searchLocations(query);
@@ -28,7 +16,7 @@ const [weather, news] = await Promise.all([
   fetchLocalWeatherNews(location)
 ]);
 
-const report = buildCyclingReport(weather, location, bike, news);
+const report = buildCyclingReport(weather, location, news);
 const c = report.current;
 
 console.log(`\n[${report.location.fullName}] 자전거 출격 지수 (${c.time.replace('T', ' ')} KST · ${c.profile.label})`);

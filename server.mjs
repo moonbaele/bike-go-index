@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { PRESET_LOCATIONS, resolveLocationFromParams, searchLocations } from './lib/locations.mjs';
 import { fetchCheckedWeather } from './lib/kma.mjs';
 import { fetchLocalWeatherNews } from './lib/news.mjs';
-import { buildCyclingReport, BIKE_PROFILES } from './lib/scoring.mjs';
+import { buildCyclingReport } from './lib/scoring.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -56,7 +56,6 @@ async function handleApi(req, res, url) {
 
   if (url.pathname === '/api/report' && req.method === 'GET') {
     const location = resolveLocationFromParams(url.searchParams);
-    const bike = BIKE_PROFILES[url.searchParams.get('bike')] ? url.searchParams.get('bike') : 'hybrid';
     const refresh = url.searchParams.get('refresh') === '1';
 
     const weatherKey = `${location.lat.toFixed(3)},${location.lon.toFixed(3)}`;
@@ -67,7 +66,7 @@ async function handleApi(req, res, url) {
       getCached(newsCache, newsKey, () => fetchLocalWeatherNews(location), refresh)
     ]);
 
-    const report = buildCyclingReport(weather, location, bike, news);
+    const report = buildCyclingReport(weather, location, news);
     return sendJson(res, 200, { ...report, weather, news });
   }
 

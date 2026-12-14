@@ -40,16 +40,14 @@ const examples = [
   ['강수 2mm/h', {precipitation: 2, rain: 2}, 30]
 ];
 for (const [name, values, limit] of examples) {
-  test(name + ' · 자전거 종류와 무관하게 위험 상한 적용', () => {
+  test(name + ' · P8+ 위험 상한 적용', () => {
     const w = bundle(i => i === 0 ? values : {});
-    for (const bike of ['road','hybrid','gravel']) {
-      const r = buildCyclingReport(w, location, bike);
-      assert.equal(r.current.activeCap.cap, limit);
-      assert.ok(r.current.score <= limit);
-      assert.notEqual(r.current.verdict.level, 'go');
-      assert.equal(r.upcomingHours[0].score, r.current.score);
-      assert.notEqual(r.bestWindow?.time, r.current.time);
-    }
+    const r = buildCyclingReport(w, location);
+    assert.equal(r.current.activeCap.cap, limit);
+    assert.ok(r.current.score <= limit);
+    assert.notEqual(r.current.verdict.level, 'go');
+    assert.equal(r.upcomingHours[0].score, r.current.score);
+    assert.notEqual(r.bestWindow?.time, r.current.time);
   });
 }
 
@@ -80,7 +78,7 @@ test('2시간 내 뇌우 및 1시간 내 강수 · 지금 출발하는 경우에
 test('현재와 표 첫 행의 뉴스 보정 일치 · 추천과 결빙 정점은 표 안에서만 선택', () => {
   const news = { articles: Array.from({length: 2}, () => ({timestamp: Date.now(), tags: ['기상특보']})) };
   const w = bundle(i => i < 24 ? {windSpeed: 4} : {weatherCode: i === 25 ? 66 : 0});
-  const r = buildCyclingReport(w, location, 'hybrid', news);
+  const r = buildCyclingReport(w, location, news);
   assert.equal(r.upcomingHours.length, 24);
   assert.equal(r.current.score, r.upcomingHours[0].score);
   assert.equal(r.current.weatherScore - r.current.score, 5);
@@ -149,5 +147,22 @@ test('뉴스 수집 실패와 특이 보도 없음 구분', async t => {
   const news = await fetchLocalWeatherNews(location);
   assert.equal(news.available, false);
   assert.match(news.summaryText, /수집 실패/);
-  assert.equal(buildCyclingReport(bundle(), location, 'hybrid', news).current.newsAdjustment.penalty, 0);
+  assert.equal(buildCyclingReport(bundle(), location, news).current.newsAdjustment.penalty, 0);
+});
+
+test('P8+ 한 대만 반환하고 현재와 시간별 예보에 동일한 노면 감점 적용', () => {
+  const weather = bundle(i => i === 0 ? { precipitation: 1, rain: 1 } : {});
+  const report = buildCyclingReport(weather, location);
+  assert.deepEqual(report.bikeProfiles.map(b => b.id), ['p8plus']);
+  assert.deepEqual(report.current.profile, report.bikeProfiles[0]);
+  const timeline = simulateSurfaceTimeline(weather.hourly);
+  for (let i = 0; i < report.upcomingHours.length; i++) {
+    const ev = evaluateHour(timeline, weather.currentIndex + i);
+    assert.equal(ev.profile.id, 'p8plus');
+    assert.equal(report.upcomingHours[i].score, ev.score);
+  }
+  const current = timeline[weather.currentIndex];
+  current.wetnessRisk = 0;
+  current.blackIceRisk = 30;
+  assert.equal(evaluateHour(timeline, weather.currentIndex).factors[0].score, 70);
 });

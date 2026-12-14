@@ -1,6 +1,6 @@
 import { PRESET_LOCATIONS, searchLocations, inferNewsBucket } from './lib/locations.mjs';
 import { fetchWeatherBundle, isWeatherFresh, UPDATE_INTERVAL } from './lib/weather.mjs';
-import { buildCyclingReport, ICE_CAUTION, ICE_HIGH } from './lib/scoring.mjs';
+import { BIKE_PROFILE, buildCyclingReport, ICE_CAUTION, ICE_HIGH } from './lib/scoring.mjs';
 
 const PREFS_KEY = 'bike-go-index:prefs:v1';
 const SNAPSHOTS_KEY = 'bike-go-index:snapshots:v2';
@@ -9,10 +9,8 @@ const HAS_LIVE_API = !window.location.hostname.endsWith('.github.io');
 const state = {
   presets: PRESET_LOCATIONS,
   currentLocation: PRESET_LOCATIONS[0],
-  bike: 'hybrid',
   report: null,
   rawWeather: null,
-  rawNews: null,
   updatedAt: null,
   newsFilter: '전체',
   staticNewsCache: null
@@ -23,7 +21,6 @@ const els = {
   searchForm: document.getElementById('location-search-form'),
   searchInput: document.getElementById('location-search-input'),
   searchResults: document.getElementById('search-results'),
-  bikeSelector: document.getElementById('bike-selector'),
   geoBtn: document.getElementById('geo-btn'),
   refreshBtn: document.getElementById('refresh-btn'),
   statusBanner: document.getElementById('status-banner'),
@@ -122,7 +119,6 @@ function locationKey(loc) {
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
-      bike: state.bike,
       location: state.currentLocation
     }));
   } catch {
@@ -134,11 +130,6 @@ function loadPrefs() {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return;
     const saved = JSON.parse(raw);
-    if (saved.bike && ['road', 'hybrid', 'gravel'].includes(saved.bike)) {
-      state.bike = saved.bike;
-      const radio = document.querySelector(`input[name="bike"][value="${saved.bike}"]`);
-      if (radio) radio.checked = true;
-    }
     if (saved.location && Number.isFinite(saved.location.lat) && Number.isFinite(saved.location.lon)) {
       state.currentLocation = saved.location;
     }
@@ -171,7 +162,7 @@ function loadSnapshotFor(location) {
 }
 
 function buildReportQuery() {
-  const params = new URLSearchParams({ bike: state.bike, refresh: '1' });
+  const params = new URLSearchParams({ refresh: '1' });
   if (state.currentLocation) {
     if (state.currentLocation.id && !state.currentLocation.id.startsWith('custom:')) {
       params.set('location', state.currentLocation.id);
@@ -227,7 +218,6 @@ function renderEmptyState(failed = false) {
   const loc = state.currentLocation || PRESET_LOCATIONS[0];
   state.report = null;
   state.rawWeather = null;
-  state.rawNews = null;
   state.updatedAt = null;
 
   document.title = `${loc.name} | 자전거 출격 지수`;
@@ -246,7 +236,6 @@ function renderEmptyState(failed = false) {
   els.quickStats.innerHTML = '';
   els.routeNote.textContent = loc.routeNote || '';
   els.checklist.innerHTML = '';
-  els.profileMeta.textContent = '';
   els.factorList.innerHTML = '';
   els.timelineChart.textContent = '업데이트 후 차트가 표시됩니다.';
   els.windowSummary.textContent = '';
@@ -283,10 +272,9 @@ function refreshIfNeeded() {
 
 function renderFromRaw(location, weather, news) {
   const normalizedNews = normalizeNewsTimestamps(news);
-  const report = buildCyclingReport(weather, location, state.bike, normalizedNews);
+  const report = buildCyclingReport(weather, location, normalizedNews);
   state.report = { ...report, news: normalizedNews };
   state.rawWeather = weather;
-  state.rawNews = news;
   state.updatedAt = weather.fetchedAt;
   state.newsFilter = '전체';
   showStatus('');
@@ -449,7 +437,6 @@ function renderReport(report) {
     .map((item) => `<li>${escapeHtml(item)}</li>`)
     .join('');
 
-  els.profileMeta.textContent = `${c.profile.label} 기준 · ${c.profile.detail}`;
   els.factorList.innerHTML = c.factors.map((f) => {
     const tier = tierFromScore(f.score);
     return `
@@ -744,18 +731,6 @@ function bindEvents() {
     }
   });
 
-  els.bikeSelector.addEventListener('change', (e) => {
-    if (e.target.name === 'bike') {
-      state.bike = e.target.value;
-      savePrefs();
-      if (isWeatherFresh(state.rawWeather) && state.rawNews) {
-        renderFromRaw(state.currentLocation, state.rawWeather, state.rawNews);
-      } else {
-        refreshIfNeeded();
-      }
-    }
-  });
-
   els.geoBtn.addEventListener('click', useCurrentGps);
   els.refreshBtn.addEventListener('click', () => updateLiveReport());
 
@@ -767,6 +742,7 @@ function bindEvents() {
   });
 }
 
+els.profileMeta.textContent = BIKE_PROFILE.label;
 loadPrefs();
 bindEvents();
 selectLocation(state.currentLocation);

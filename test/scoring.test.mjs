@@ -12,8 +12,7 @@ test('rain followed by freezing drop triggers high black ice risk and hard safet
     humidity: 80,
     windGusts: 4,
     pm25: 18,
-    isSunnyNow: false,
-    bike: 'hybrid'
+    isSunnyNow: false
   });
 
   assert.ok(result.blackIceRisk >= 70, `Expected blackIceRisk >= 70, got ${result.blackIceRisk}`);
@@ -31,8 +30,7 @@ test('warm sunny weather after rain dries road and keeps black ice risk near zer
     humidity: 45,
     windGusts: 3.5,
     pm25: 15,
-    isSunnyNow: true,
-    bike: 'hybrid'
+    isSunnyNow: true
   });
 
   assert.equal(result.blackIceRisk, 0);
@@ -40,7 +38,7 @@ test('warm sunny weather after rain dries road and keeps black ice risk near zer
   assert.equal(result.verdict.level, 'go');
 });
 
-test('road bike profile scores stricter than gravel on wet road', () => {
+test('P8+ is the sole profile, even for saved legacy bike values', () => {
   const base = {
     recentRainMm: 6,
     hoursAgo: 1,
@@ -51,10 +49,13 @@ test('road bike profile scores stricter than gravel on wet road', () => {
     pm25: 15,
     isSunnyNow: false
   };
-  const road = simulateScenario({ ...base, bike: 'road' });
-  const gravel = simulateScenario({ ...base, bike: 'gravel' });
-
-  assert.ok(road.factors[0].score < gravel.factors[0].score, 'Road bike should penalize wet surface more than gravel');
+  const p8 = simulateScenario(base);
+  assert.equal(p8.profile.id, 'p8plus');
+  assert.equal(p8.profile.label, '티티카카 플라이트 P8+');
+  assert.equal(p8.factors[0].score, 54);
+  for (const bike of ['road', 'hybrid', 'gravel']) {
+    assert.deepEqual(simulateScenario({ ...base, bike }), p8);
+  }
 });
 
 test('hourly physics converts afternoon rain into overnight black ice when road temp drops below zero', () => {
@@ -85,8 +86,8 @@ test('hourly physics converts afternoon rain into overnight black ice when road 
   }
 
   const timeline = simulateSurfaceTimeline(hourly);
-  const afternoon = evaluateHour(timeline, 8, 'hybrid');
-  const dawnFreeze = evaluateHour(timeline, 20, 'hybrid');
+  const afternoon = evaluateHour(timeline, 8);
+  const dawnFreeze = evaluateHour(timeline, 20);
 
   assert.ok(afternoon.blackIceRisk < 20, `Afternoon should not be icy yet, got ${afternoon.blackIceRisk}`);
   assert.ok(dawnFreeze.blackIceRisk >= 75, `Dawn after freezing drop should be icy, got ${dawnFreeze.blackIceRisk}`);
@@ -150,8 +151,8 @@ test('dried road 46h after rain does not spike to black ice on sunset cooling', 
   });
 
   const timeline = simulateSurfaceTimeline(hourly);
-  const sunsetHour = evaluateHour(timeline, 47, 'hybrid');
-  const nextHour = evaluateHour(timeline, 48, 'hybrid');
+  const sunsetHour = evaluateHour(timeline, 47);
+  const nextHour = evaluateHour(timeline, 48);
   assert.ok(sunsetHour.blackIceRisk < 15, `Dried road should not spike to black ice, got ${sunsetHour.blackIceRisk}%`);
   assert.ok(nextHour.blackIceRisk < 15, `Next hour should also stay dry, got ${nextHour.blackIceRisk}%`);
   assert.notEqual(sunsetHour.verdict.level, 'stop');
@@ -258,8 +259,8 @@ test('buildCyclingReport downgrades borderline go score when recent 24h news ale
   const weather = { fetchedAt: nowIso, currentIndex: 2, hourly, daily: [] };
   const loc = { id: 'dasan', name: '남양주 다산동', fullName: '경기도 남양주시 다산동' };
 
-  const withoutNews = buildCyclingReport(weather, loc, 'hybrid', { articles: [] });
-  const withNews = buildCyclingReport(weather, loc, 'hybrid', {
+  const withoutNews = buildCyclingReport(weather, loc, { articles: [] });
+  const withNews = buildCyclingReport(weather, loc, {
     articles: [
       { title: '경기 북부 살얼음 주의', tags: ['결빙·빙판'], publishedAt: nowIso },
       { title: '남양주 한파특보 발효', tags: ['기상특보'], publishedAt: nowIso },
