@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PRESET_LOCATIONS, resolveLocationFromParams, searchLocations } from './lib/locations.mjs';
-import { fetchWeatherBundle } from './lib/weather.mjs';
+import { fetchCheckedWeather } from './lib/kma.mjs';
 import { fetchLocalWeatherNews } from './lib/news.mjs';
 import { buildCyclingReport, BIKE_PROFILES } from './lib/scoring.mjs';
 
@@ -63,7 +63,7 @@ async function handleApi(req, res, url) {
     const newsKey = `${location.regionTerms.join('|')}::${location.broadRegion}`;
 
     const [weather, news] = await Promise.all([
-      getCached(weatherCache, weatherKey, () => fetchWeatherBundle(location.lat, location.lon), refresh),
+      getCached(weatherCache, weatherKey, () => fetchCheckedWeather(location.lat, location.lon), refresh),
       getCached(newsCache, newsKey, () => fetchLocalWeatherNews(location), refresh)
     ]);
 

@@ -16,7 +16,7 @@
     <header class="topbar">
       <div class="topbar-title">
         <h1 id="main-content" tabindex="-1">자전거 출격 지수</h1>
-        <p class="meta-line" id="location-meta">경기도 남양주시 다산동 · 실시간 노면·블랙아이스·기상 뉴스 분석</p>
+        <p class="meta-line" id="location-meta">선택한 지역의 예보를 불러오고 있습니다.</p>
       </div>
       <div class="topbar-actions">
         <button type="button" id="geo-btn" class="btn">현재 위치</button>
@@ -80,15 +80,15 @@
               <span class="score-max">/ 100</span>
               <span class="verdict-tag" id="verdict-tag">대기</span>
             </div>
-            <p class="verdict-headline" id="verdict-headline">상단 '업데이트' 버튼을 눌러 최신 기상·노면·지역 뉴스를 불러오세요.</p>
+            <p class="verdict-headline" id="verdict-headline">기상 자료를 확인하고 있습니다.</p>
             <p class="cap-note" id="cap-note" hidden></p>
             <p class="news-alert-note" id="news-alert-note" hidden></p>
           </div>
 
           <div class="ice-box" id="ice-box">
             <div class="ice-box-head">
-              <span class="ice-label">블랙아이스·결빙 위험</span>
-              <strong class="ice-pct" id="ice-pct">--%</strong>
+              <span class="ice-label">결빙 위험지수</span>
+              <strong class="ice-pct" id="ice-pct">—</strong>
             </div>
             <div class="meter-track" aria-hidden="true">
               <div class="meter-fill" id="ice-meter-fill"></div>
@@ -99,6 +99,7 @@
 
         <dl class="quick-stats" id="quick-stats"></dl>
 
+        <p class="meta-line observation" id="observation"></p>
         <div class="advice-bar">
           <p class="route-note" id="route-note"></p>
           <ul class="checklist" id="checklist"></ul>
@@ -142,10 +143,11 @@
                 <th scope="col">시각</th>
                 <th scope="col">지수</th>
                 <th scope="col">판정</th>
-                <th scope="col">기온 / 노면</th>
+                <th scope="col">날씨</th>
+              <th scope="col">기온 / 노면</th>
                 <th scope="col">강수</th>
                 <th scope="col">돌풍</th>
-                <th scope="col">결빙 위험</th>
+                <th scope="col">결빙 위험지수</th>
               </tr>
             </thead>
             <tbody id="hourly-tbody"></tbody>
@@ -167,13 +169,17 @@
         <h2 id="tools-heading" class="visually-hidden">산출 기준</h2>
 
         <details>
-          <summary>지수 계산 방식과 안전 상한선(Hard Cap) 기준</summary>
+          <summary>점수 계산과 자동 갱신 기준</summary>
           <div class="details-body">
             <ul class="formula-list">
-              <li>가중치 구성: 노면·블랙아이스 30% · 강수·시정 25% · 바람·돌풍 15% · 기온·체감 15% · 대기질(PM2.5/PM10) 15%</li>
-              <li>블랙아이스 물리 추적: 최근 48시간 시간별 강수·적설량을 누적한 뒤 일사량·습도·풍속으로 증발량을 차감하고, 지표면 온도(0cm)와 복사냉각을 반영한 추정 노면온도가 0.5°C 이하로 내려가면 잔여 수분을 결빙 상태로 전환합니다.</li>
-              <li>안전 상한선: 다른 지표가 만점이어도 블랙아이스 위험 70% 이상(최대 25점), 현재 강수 2mm/h 이상(최대 30점), 돌풍 14m/s 이상(최대 35점), 미세먼지 매우 나쁨(최대 45점)이면 총점을 강제 제한합니다.</li>
-              <li>지역 뉴스 경보 보정: 타 지역 단독 기사를 제외하고, 최근 24시간 이내 내 권역(지역·광역권) 기사에 기상특보 또는 결빙·빙판 보도가 2건 이상 잡히면 상단에 경보를 표시하고 종합 점수에서 5~10점을 보정 감점합니다.</li>
+              <li>노면·결빙 30%, 강수·시정 25%, 바람·돌풍 15%, 기온·체감 15%, 대기질 15%를 합산합니다. 75점 이상은 출격 추천, 55~74점은 주의 후 출발, 35~54점은 비추천, 34점 이하는 출격 금지입니다.</li>
+              <li>결빙 위험지수는 강수·적설과 기온, 지표 온도, 일사량, 습도, 바람으로 추정한 0~100점 척도입니다. 실제 결빙 확률과 다를 수 있습니다. 40점부터 출격 지수를 최대 48점으로, 70점부터 최대 25점으로 제한합니다.</li>
+              <li>뇌우가 예상되면 현재 최대 20점, 2시간 안에 예상되면 최대 30점입니다. 시정 200m 미만은 최대 30점, 1km 미만 또는 안개 예보는 최대 48점입니다.</li>
+              <li>체감온도가 −5°C 이하 또는 32°C 이상이면 최대 68점, −10°C 이하 또는 35°C 이상이면 최대 48점, −15°C 이하 또는 38°C 이상이면 최대 30점입니다.</li>
+              <li>시간당 강수 2mm 이상은 최대 30점, 돌풍 12m/s 이상은 최대 50점, 14m/s 이상은 최대 35점입니다. 여러 조건이 겹치면 가장 낮은 상한을 적용합니다.</li>
+              <li>현재 판정에는 25km 이내 기상청 관측소 중 75분 이내 자료가 있는 가장 가까운 곳의 기온과 시정, 기상 현상을 참고합니다. 관측소와 실제 경로의 날씨는 다를 수 있습니다. 인근에 위험 신호가 있거나 예보와 기온 차이가 5°C 이상이면 점수 상한을 적용합니다.</li>
+              <li>최근 24시간 동안 지역 기상특보나 결빙 관련 보도가 2건 이상이면 현재 점수를 5~10점 낮춥니다. 추천 시간은 표에 나온 오전 6시~오후 9시 중 75점 이상인 시간에서 고릅니다.</li>
+              <li>페이지를 보는 동안 15분마다, 그리고 매시 정각에 다시 조회합니다. 예보는 시간 단위입니다. 이 앱의 자체 기준은 참고용이며, 출발 전 기상청 특보와 실제 노면을 확인하세요.</li>
             </ul>
           </div>
         </details>
@@ -181,7 +187,7 @@
     </main>
 
     <footer class="footer">
-      <p>기상·지표면 온도·대기질: Open-Meteo (API 키 불필요) · 지역 기상 뉴스: Google News Korea RSS · 기준 시간대: Asia/Seoul</p>
+      <p><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo 예보·대기질</a> · <a href="https://www.weather.go.kr/w/obs-climate/land/city-obs.do" target="_blank" rel="noopener noreferrer">기상청 지상 관측</a> · Google 뉴스 · 한국 시간 기준</p>
     </footer>
   </div>
 

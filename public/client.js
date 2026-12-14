@@ -1,9 +1,9 @@
 import { PRESET_LOCATIONS, searchLocations, inferNewsBucket } from './lib/locations.mjs';
-import { fetchWeatherBundle } from './lib/weather.mjs';
-import { buildCyclingReport } from './lib/scoring.mjs';
+import { fetchWeatherBundle, isWeatherFresh, UPDATE_INTERVAL } from './lib/weather.mjs';
+import { buildCyclingReport, ICE_CAUTION, ICE_HIGH } from './lib/scoring.mjs';
 
 const PREFS_KEY = 'bike-go-index:prefs:v1';
-const SNAPSHOTS_KEY = 'bike-go-index:snapshots:v1';
+const SNAPSHOTS_KEY = 'bike-go-index:snapshots:v2';
 const HAS_LIVE_API = !window.location.hostname.endsWith('.github.io');
 
 const state = {
@@ -39,6 +39,7 @@ const els = {
   iceDetail: document.getElementById('ice-detail'),
   quickStats: document.getElementById('quick-stats'),
   routeNote: document.getElementById('route-note'),
+  observation: document.getElementById('observation'),
   checklist: document.getElementById('checklist'),
   profileMeta: document.getElementById('profile-meta'),
   factorList: document.getElementById('factor-list'),
@@ -187,9 +188,9 @@ function buildReportQuery() {
   return params.toString();
 }
 
-async function loadStaticNews(location) {
+async function loadStaticNews(location, signal) {
   try {
-    const res = await fetch(`./data/news.json?t=${Date.now()}`);
+    const res = await fetch(`./data/news.json?t=${Date.now()}`, { signal });
     if (res.ok) {
       state.staticNewsCache = await res.json();
     }
@@ -222,7 +223,7 @@ function normalizeNewsTimestamps(news) {
   };
 }
 
-function renderEmptyState() {
+function renderEmptyState(failed = false) {
   const loc = state.currentLocation || PRESET_LOCATIONS[0];
   state.report = null;
   state.rawWeather = null;
@@ -230,17 +231,18 @@ function renderEmptyState() {
   state.updatedAt = null;
 
   document.title = `${loc.name} | 자전거 출격 지수`;
-  els.locationMeta.textContent = `${loc.fullName} · 저장된 데이터 없음`;
+  els.locationMeta.textContent = `${loc.fullName}`;
   els.scoreNumber.textContent = '--';
-  els.verdictTag.textContent = '대기';
+  els.verdictTag.textContent = failed ? '판정 보류' : '조회 중';
   delete els.verdictTag.dataset.level;
-  els.verdictHeadline.textContent = `상단 '업데이트' 버튼을 눌러 ${loc.name} 최신 기상·노면·지역 뉴스를 불러오세요.`;
+  els.verdictHeadline.textContent = failed ? '연결을 확인하고 업데이트를 눌러 주세요.' : `${loc.name} 날씨와 노면 상태를 확인하고 있습니다.`;
   els.capNote.hidden = true;
   els.newsAlertNote.hidden = true;
-  els.icePct.textContent = '--%';
+  els.icePct.textContent = '—';
   els.iceMeterFill.style.inlineSize = '0%';
   els.iceBox.dataset.risk = 'low';
-  els.iceDetail.textContent = '업데이트 버튼을 누르면 최근 48시간 강수·노면 온도를 분석합니다.';
+  els.iceDetail.textContent = '최근 48시간의 강수와 추정 노면온도를 반영합니다.';
+  els.observation.textContent = '';
   els.quickStats.innerHTML = '';
   els.routeNote.textContent = loc.routeNote || '';
   els.checklist.innerHTML = '';
@@ -249,45 +251,66 @@ function renderEmptyState() {
   els.timelineChart.textContent = '업데이트 후 차트가 표시됩니다.';
   els.windowSummary.textContent = '';
   els.hourlyTbody.innerHTML = '';
-  els.newsSummary.textContent = '업데이트 버튼을 눌러 최신 지역 기상 뉴스를 불러오세요.';
+  els.newsSummary.textContent = '';
   els.newsFilters.innerHTML = '';
   els.newsList.innerHTML = '';
   els.refLinks.innerHTML = '';
-  showStatus('페이지 접속·새로고침 시에는 자동 조회하지 않습니다. 필요할 때 상단 "업데이트" 버튼을 눌러 최신화하세요.');
+  showStatus('');
 }
 
-function renderFromRaw(location, weather, news, updatedAt, { fromCache = false } = {}) {
+let pending = null;
+let refreshTimer;
+let selectionVersion = 0;
+
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (document.hidden) return;
+  const now = Date.now();
+  const nextHour = (Math.floor(now / 3600000) + 1) * 3600000;
+  const expires = Date.parse(state.rawWeather?.fetchedAt) + UPDATE_INTERVAL;
+  const wait = state.rawWeather ? Math.min(nextHour, expires) - now : 60000;
+  refreshTimer = setTimeout(refreshIfNeeded, Math.max(250, wait + 100));
+}
+
+function refreshIfNeeded() {
+  if (document.hidden || pending) return;
+  if (!isWeatherFresh(state.rawWeather)) {
+    updateLiveReport();
+  } else {
+    scheduleRefresh();
+  }
+}
+
+function renderFromRaw(location, weather, news) {
   const normalizedNews = normalizeNewsTimestamps(news);
   const report = buildCyclingReport(weather, location, state.bike, normalizedNews);
   state.report = { ...report, news: normalizedNews };
   state.rawWeather = weather;
   state.rawNews = news;
-  state.updatedAt = updatedAt;
+  state.updatedAt = weather.fetchedAt;
   state.newsFilter = '전체';
-
-  if (fromCache) {
-    const label = formatDateTimeSeoul(updatedAt);
-    const rel = formatRelativeTime(updatedAt);
-    showStatus(`저장된 최신 결과 표시 중 (${label} · ${rel}). 새 기상·뉴스를 받으려면 상단 "업데이트"를 누르세요.`);
-  } else {
-    showStatus('');
-  }
-
+  showStatus('');
   renderReport(state.report);
+  scheduleRefresh();
 }
 
 async function updateLiveReport() {
+  const loc = state.currentLocation;
+  if (pending) return;
+  clearTimeout(refreshTimer);
+  const request = new AbortController();
+  pending = request;
+  const timeout = setTimeout(() => request.abort(), 20000);
+  renderEmptyState();
   els.refreshBtn.disabled = true;
-  els.refreshBtn.textContent = '업데이트 중...';
-  showStatus('기상·노면 데이터와 최신 지역 뉴스를 불러오는 중입니다.');
+  els.refreshBtn.textContent = '업데이트 중…';
   try {
-    const loc = state.currentLocation || PRESET_LOCATIONS[0];
-    let weather = null;
-    let news = null;
+    let weather, news;
     let resolvedLoc = loc;
-
     if (HAS_LIVE_API) {
-      const res = await fetch(`./api/report?${buildReportQuery()}`);
+      const res = await fetch(`./api/report?${buildReportQuery()}`, {
+        signal: request.signal, cache: 'no-store'
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       weather = data.weather;
@@ -296,30 +319,50 @@ async function updateLiveReport() {
     } else {
       [weather, news] = await Promise.all([
         fetchWeatherBundle(loc.lat, loc.lon),
-        loadStaticNews(loc)
+        loadStaticNews(loc, request.signal)
       ]);
     }
-
-    const updatedAt = new Date().toISOString();
+    if (pending !== request) return;
+    if (!isWeatherFresh(weather)) throw new Error('예보 기준 시각 확인 필요');
     state.currentLocation = resolvedLoc;
+    renderFromRaw(resolvedLoc, weather, news);
     savePrefs();
-    saveSnapshot(resolvedLoc, weather, news, updatedAt);
-    renderFromRaw(resolvedLoc, weather, news, updatedAt, { fromCache: false });
-  } catch (err) {
-    showStatus(`업데이트에 실패했습니다: ${err.message}`, 'error');
+    saveSnapshot(resolvedLoc, weather, news, weather.fetchedAt);
+  } catch {
+    if (pending !== request) return;
+    renderEmptyState(true);
+    showStatus('최신 자료를 확인하지 못해 판정을 보류했습니다. 1분 뒤 다시 조회합니다.', 'error');
+    scheduleRefresh();
   } finally {
-    els.refreshBtn.disabled = false;
-    els.refreshBtn.textContent = '업데이트';
+    clearTimeout(timeout);
+    if (pending === request) {
+      pending = null;
+      els.refreshBtn.disabled = false;
+      els.refreshBtn.textContent = '업데이트';
+    }
   }
 }
 
-function restoreOrPromptCurrentLocation() {
-  const snap = loadSnapshotFor(state.currentLocation);
-  if (snap?.weather && snap?.news) {
-    renderFromRaw(snap.location || state.currentLocation, snap.weather, snap.news, snap.updatedAt, { fromCache: true });
-  } else {
-    renderEmptyState();
+function selectLocation(location, force = false) {
+  selectionVersion++;
+  pending?.abort();
+  pending = null;
+  els.refreshBtn.disabled = false;
+  els.refreshBtn.textContent = '업데이트';
+  state.currentLocation = location;
+  savePrefs();
+  initPresets();
+  els.searchResults.hidden = true;
+  const snap = loadSnapshotFor(location);
+  if (!force && snap?.news && isWeatherFresh(snap.weather)) {
+    try {
+      renderFromRaw(location, snap.weather, snap.news);
+      return;
+    } catch {
+      // A malformed saved record must never block a new request.
+    }
   }
+  updateLiveReport();
 }
 
 function initPresets() {
@@ -328,9 +371,11 @@ function initPresets() {
     .map((loc) => `<option value="${escapeHtml(loc.id)}">${escapeHtml(loc.name)}</option>`)
     .join('');
 
-  if (state.currentLocation?.id && state.presets.some((p) => p.id === state.currentLocation.id)) {
-    els.presetSelect.value = state.currentLocation.id;
+  const loc = state.currentLocation;
+  if (!state.presets.some(p => p.id === loc.id)) {
+    els.presetSelect.add(new Option(loc.name, loc.id));
   }
+  els.presetSelect.value = loc.id;
 }
 
 function renderReport(report) {
@@ -340,6 +385,7 @@ function renderReport(report) {
   els.locationMeta.textContent = [
     report.location.fullName,
     updatedStr,
+    '15분마다 자동 갱신',
     sunStr
   ].filter(Boolean).join(' · ');
 
@@ -352,7 +398,7 @@ function renderReport(report) {
 
   if (c.activeCap) {
     els.capNote.hidden = false;
-    els.capNote.textContent = `안전 상한 적용: 원점수 ${c.rawScore}점 -> ${c.weatherScore ?? c.score}점 (${c.activeCap.reason})`;
+    els.capNote.textContent = `${c.activeCap.reason} · 최대 ${c.activeCap.cap}점`;
   } else {
     els.capNote.hidden = true;
   }
@@ -364,14 +410,27 @@ function renderReport(report) {
     els.newsAlertNote.hidden = true;
   }
 
-  els.icePct.textContent = `${c.blackIceRisk}%`;
+  els.icePct.textContent = `${c.blackIceRisk}/100`;
   els.iceMeterFill.style.inlineSize = `${c.blackIceRisk}%`;
-  els.iceBox.dataset.risk = c.blackIceRisk >= 60 ? 'high' : c.blackIceRisk >= 30 ? 'mid' : 'low';
+  els.iceBox.dataset.risk = c.blackIceRisk >= ICE_HIGH ? 'high' : c.blackIceRisk >= ICE_CAUTION ? 'mid' : 'low';
 
   const rainHistoryText = c.precip48h > 0
     ? `최근 48시간 강수 ${c.precip48h}mm${c.minRoadTempAfterPrecip !== null ? ` · 이후 노면 최저 ${c.minRoadTempAfterPrecip}°C` : ''}`
     : '최근 48시간 강수 기록 없음';
   els.iceDetail.textContent = `${c.surfaceState} · 현재 추정 노면 ${c.roadTemp}°C · ${rainHistoryText}`;
+
+  const obs = report.observation;
+  if (obs) {
+    const delta = Math.round((obs.temp - c.temp) * 10) / 10;
+    els.observation.textContent = [
+      `기상청 ${obs.station} 관측소 (${obs.distanceKm}km) · ${formatDateTimeSeoul(obs.observedAt)} 관측`,
+      obs.condition,
+      `${obs.temp}°C (예보 대비 ${delta > 0 ? '+' : ''}${delta}°C)`,
+      obs.visibility != null ? `시정 ${obs.visibility / 1000}km${obs.atLeast ? ' 이상' : ''}` : ''
+    ].filter(Boolean).join(' · ');
+  } else {
+    els.observation.textContent = '기상청 인근 관측값 미확인 · Open-Meteo 예보 기준';
+  }
 
   const stats = [
     { label: '현재 기온 / 체감', value: `${c.temp}°C / ${c.apparentTemp}°C` },
@@ -442,7 +501,7 @@ function renderTimelineChart(series) {
 
   const iceRects = [];
   for (let i = 0; i < series.length; i++) {
-    if (series[i].blackIceRisk >= 45) {
+    if (series[i].blackIceRisk >= ICE_CAUTION) {
       const x = xAt(i) - barW / 2;
       iceRects.push(
         `<rect x="${x.toFixed(1)}" y="${pad.top}" width="${(plotW / series.length + 1).toFixed(1)}" height="${plotH}" fill="var(--chart-ice)" />`
@@ -496,7 +555,7 @@ function renderTimelineChart(series) {
   ` : '';
 
   const peakIce = Math.max(...series.map((d) => d.blackIceRisk));
-  const summaryTitle = `최근 36시간과 향후 24시간의 기온, 추정 노면온도, 시간당 강수량 및 최대 결빙 위험 ${peakIce}% 추이 차트`;
+  const summaryTitle = `최근 36시간과 향후 24시간의 기온, 추정 노면온도, 시간당 강수량 및 최대 결빙 위험지수 ${peakIce}/100 추이 차트`;
 
   els.timelineChart.innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(summaryTitle)}">
@@ -518,24 +577,26 @@ function renderHourlyTable(report) {
   const peak = report.peakBlackIce;
   const summaryBits = [];
   if (best) {
-    const label = best.score >= 70 ? '추천 시간' : '상대적 양호 시간';
-    summaryBits.push(`${label}: ${formatHourLabel(best.time)} (${best.score}점 · ${best.label})`);
+    summaryBits.push(`추천 시간 ${formatHourLabel(best.time)} (${best.score}점)`);
+  } else {
+    summaryBits.push('06~21시 중 추천할 시간대가 없습니다.');
   }
-  if (peak && peak.blackIceRisk >= 35) {
-    summaryBits.push(`최대 결빙 위험: ${formatHourLabel(peak.time)} (${peak.blackIceRisk}%)`);
+  if (peak && peak.blackIceRisk >= ICE_CAUTION) {
+    summaryBits.push(`최대 결빙 위험 ${formatHourLabel(peak.time)} (${peak.blackIceRisk}/100)`);
   }
   els.windowSummary.textContent = summaryBits.join(' · ');
 
-  const rows = report.upcomingHours.slice(0, 24);
+  const rows = report.upcomingHours;
   els.hourlyTbody.innerHTML = rows.map((h, i) => `
     <tr class="${i === 0 ? 'is-now' : ''}">
       <td>${escapeHtml(formatHourLabel(h.time))}${i === 0 ? ' (현재)' : ''}</td>
       <td><strong>${h.score}</strong></td>
       <td><span class="level-chip" data-level="${escapeHtml(h.level)}">${escapeHtml(h.label)}</span></td>
+      <td>${escapeHtml(h.weatherLabel)}</td>
       <td>${h.temp}°C / ${h.roadTemp}°C</td>
       <td>${h.precipitation > 0 ? `${h.precipitation} mm` : '-'}</td>
       <td>${h.windGusts} m/s</td>
-      <td>${h.blackIceRisk}% (${escapeHtml(h.surfaceState)})</td>
+      <td>${h.blackIceRisk}/100 (${escapeHtml(h.surfaceState)})</td>
     </tr>
   `).join('');
 }
@@ -564,7 +625,9 @@ function renderNews(news) {
     : news.articles.filter((a) => a.tags.includes(state.newsFilter));
 
   if (filtered.length === 0) {
-    els.newsList.innerHTML = '<li class="news-item"><p class="meta-line">해당 조건에 맞는 최근 기상 뉴스가 없습니다.</p></li>';
+    els.newsList.innerHTML = news.available === false
+      ? '<li class="news-item"><p class="meta-line">기상청 특보를 직접 확인해 주세요.</p></li>'
+      : '<li class="news-item"><p class="meta-line">해당 조건에 맞는 최근 기상 뉴스가 없습니다.</p></li>';
   } else {
     els.newsList.innerHTML = filtered.map((a) => {
       const tagsHtml = a.tags
@@ -592,12 +655,15 @@ function useCurrentGps() {
     showStatus('이 브라우저에서는 위치 조회를 지원하지 않습니다.', 'error');
     return;
   }
+  const requestedAt = selectionVersion;
   els.geoBtn.disabled = true;
   navigator.geolocation.getCurrentPosition(
     (pos) => {
+      els.geoBtn.disabled = false;
+      if (selectionVersion !== requestedAt) return;
       const lat = Number(pos.coords.latitude.toFixed(4));
       const lon = Number(pos.coords.longitude.toFixed(4));
-      state.currentLocation = {
+      selectLocation({
         id: `custom:${lat},${lon}`,
         name: '현재 GPS 위치',
         fullName: `현재 위치 (${lat}, ${lon})`,
@@ -607,13 +673,11 @@ function useCurrentGps() {
         regionTerms: ['수도권'],
         broadRegion: '경기 OR 수도권',
         routeNote: '현재 위치 기준 기상·지표면 온도입니다. 하천변·교량·그늘 구간은 1~2°C 더 낮을 수 있습니다.'
-      };
-      savePrefs();
-      els.geoBtn.disabled = false;
-      updateLiveReport();
+      }, true);
     },
     (err) => {
       els.geoBtn.disabled = false;
+      if (selectionVersion !== requestedAt) return;
       showStatus(`현재 위치를 가져오지 못했습니다 (${err.message}).`, 'error');
     },
     { enableHighAccuracy: false, timeout: 8000 }
@@ -624,10 +688,7 @@ function bindEvents() {
   els.presetSelect.addEventListener('change', () => {
     const picked = state.presets.find((p) => p.id === els.presetSelect.value);
     if (picked) {
-      state.currentLocation = picked;
-      savePrefs();
-      els.searchResults.hidden = true;
-      restoreOrPromptCurrentLocation();
+      selectLocation(picked);
     }
   });
 
@@ -671,11 +732,8 @@ function bindEvents() {
       if (!btn) return;
       const chosen = list[Number(btn.dataset.idx)];
       if (chosen) {
-        state.currentLocation = chosen;
-        savePrefs();
-        els.searchResults.hidden = true;
         els.searchInput.value = chosen.name;
-        restoreOrPromptCurrentLocation();
+        selectLocation(chosen);
       }
     };
   });
@@ -690,8 +748,10 @@ function bindEvents() {
     if (e.target.name === 'bike') {
       state.bike = e.target.value;
       savePrefs();
-      if (state.rawWeather && state.rawNews) {
-        renderFromRaw(state.currentLocation, state.rawWeather, state.rawNews, state.updatedAt, { fromCache: true });
+      if (isWeatherFresh(state.rawWeather) && state.rawNews) {
+        renderFromRaw(state.currentLocation, state.rawWeather, state.rawNews);
+      } else {
+        refreshIfNeeded();
       }
     }
   });
@@ -708,6 +768,8 @@ function bindEvents() {
 }
 
 loadPrefs();
-initPresets();
 bindEvents();
-restoreOrPromptCurrentLocation();
+selectLocation(state.currentLocation);
+document.addEventListener('visibilitychange', refreshIfNeeded);
+window.addEventListener('pageshow', refreshIfNeeded);
+window.addEventListener('online', refreshIfNeeded);

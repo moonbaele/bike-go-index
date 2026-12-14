@@ -1,5 +1,5 @@
 import { resolveLocationFromParams } from '../lib/locations.mjs';
-import { fetchWeatherBundle } from '../lib/weather.mjs';
+import { fetchCheckedWeather } from '../lib/kma.mjs';
 import { fetchLocalWeatherNews } from '../lib/news.mjs';
 import { buildCyclingReport, BIKE_PROFILES } from '../lib/scoring.mjs';
 
@@ -15,7 +15,7 @@ export default async function handler(req, res) {
     const bike = BIKE_PROFILES[url.searchParams.get('bike')] ? url.searchParams.get('bike') : 'hybrid';
 
     const [weather, news] = await Promise.all([
-      fetchWeatherBundle(location.lat, location.lon),
+      fetchCheckedWeather(location.lat, location.lon),
       fetchLocalWeatherNews(location)
     ]);
 
